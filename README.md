@@ -272,6 +272,16 @@ Compatibilidade legada:
 ### Interface Interativa
 Use `yt-download --config` para configurar via interface gráfica interativa.
 
+### 🎧 Moises Play
+
+Ao concluir um download, escolha **Importar**, **Importar sempre**, **Agora não** (Enter) ou **Não perguntar mais**. Uma playlist recebe uma só pergunta. O envio inclui os arquivos novos concluídos com sucesso, um por vez na mesma sessão. A opção **Importar sempre** vale para músicas e playlists e fica salva após a confirmação do lote inteiro.
+
+Para mudar a preferência, use `/config` ou `yt-download --config`, selecione **Moises Play** e use ←/→ para escolher **Perguntar**, **Importar sempre** ou **Desativado**. Desativar mantém o login salvo.
+
+Na primeira importação, o programa pede autorização para instalar o Playwright em `~/.yt-download/moises/venv`. Ele usa o Chrome instalado ou oferece instalar o Chromium em uma pasta exclusiva. Faça login no Moises quando a janela abrir. O navegador reutiliza o perfil dedicado em segundo plano enquanto a sessão for válida. Mantenha o perfil privado, pois ele contém dados de autenticação.
+
+O áudio é enviado à sua biblioteca do Moises Play. A escolha dos instrumentos fica para você. Se a confirmação falhar, confira a biblioteca antes de repetir o envio das faixas pendentes. O arquivo local continua disponível. Sem terminal interativo, o programa só tenta importar no modo automático com ambiente e login já preparados.
+
 ### Arquivo de Configuração
 O arquivo `~/.yt-download/yt_download_config.json` é criado automaticamente com:
 
@@ -279,6 +289,7 @@ O arquivo `~/.yt-download/yt_download_config.json` é criado automaticamente com
 {
   "audio_format": "mp3",
   "audio_quality": "320",
+  "moises_play": "ask",
   "download_thumbnails": false,
   "create_playlist_folder": true,
   "auto_mode_quality": "best",
@@ -297,6 +308,7 @@ O arquivo `~/.yt-download/yt_download_config.json` é criado automaticamente com
 |--------------|---------|-----------|
 | `audio_format` | mp3, m4a, ogg, wav | Formato de áudio padrão |
 | `audio_quality` | 128, 192, 256, 320 | Qualidade para MP3 (kbps) |
+| `moises_play` | ask, always, off | Perguntar, importar sempre ou desativar a integração |
 | `download_thumbnails` | true/false | 🖼️ Embute thumbnail como capa do áudio (MP3/M4A) |
 | `duplicate_action` | skip, overwrite, rename | Ação para arquivos duplicados |
 | **`parallel_downloads`** | **true/false** | **🚀 Downloads simultâneos em playlists** |
@@ -388,15 +400,13 @@ yt-download --check
 - ✅ Mostra latência dos servidores
 - ✅ Verifica acesso a vídeos
 
-### Auto-Atualizador
+### Atualização do aplicativo
 ```bash
-# Verificar e instalar atualizações
 yt-download --update
 ```
-- 🔄 Conecta automaticamente com GitHub
-- 📦 Baixa e instala versões mais recentes
-- 📋 Mostra changelog das atualizações
-- ⚡ Processo totalmente automatizado
+No modo interativo, digite `/update`. Confirme a instalação, encerre o aplicativo e execute `yt-download --version` em um novo processo. A verificação usa a versão da `main` e consulta a última release se não conseguir ler a versão da branch. O pip instala a partir do GitHub e precisa do Git no PATH.
+
+Para publicar uma versão, consulte o [guia de release](release.md).
 
 ### Downloads Paralelos
 Para playlists grandes, ative downloads paralelos:

@@ -88,10 +88,12 @@ class _KeyReader:
 
 class ConfigManager:
     VISIBLE_ITEMS = 5
+    MOISES_MODES = {"ask": "Perguntar", "always": "Importar sempre", "off": "Desativado"}
     FIELD_ORDER = [
         "audio_format",
         "audio_quality",
         "download_location_mode",
+        "moises_play",
         "download_thumbnails",
         "create_playlist_folder",
         "auto_mode_quality",
@@ -107,6 +109,7 @@ class ConfigManager:
         "audio_format": "Formato de áudio",
         "audio_quality": "Qualidade de áudio",
         "download_location_mode": "Destino dos downloads",
+        "moises_play": "Moises Play",
         "download_thumbnails": "Thumbnail como capa",
         "create_playlist_folder": "Criar pasta para playlists",
         "auto_mode_quality": "Qualidade no modo automático",
@@ -122,6 +125,7 @@ class ConfigManager:
         "audio_format": ["mp3", "m4a", "ogg", "wav"],
         "audio_quality": ["128", "192", "256", "320"],
         "download_location_mode": ["current_dir", "system_downloads", "custom_path"],
+        "moises_play": list(MOISES_MODES),
         "download_thumbnails": [False, True],
         "create_playlist_folder": [False, True],
         "auto_mode_quality": ["best", "worst"],
@@ -173,6 +177,8 @@ class ConfigManager:
 
     def _field_value(self, key: str) -> str:
         value = self.config.get(key)
+        if key == "moises_play":
+            return self.MOISES_MODES.get(value, "Perguntar")
         if key in {"download_thumbnails", "create_playlist_folder", "history_enabled", "parallel_downloads"}:
             return self._bool_label(bool(value))
         if key == "download_location_mode":

@@ -7,6 +7,7 @@ DEFAULT_CONFIG = {
     "audio_format": "mp3",
     "audio_quality": "320",
     "download_location_mode": "current_dir",
+    "moises_play": "ask",
     "system_downloads_path": "",
     "custom_download_path": "",
     "download_thumbnails": False,

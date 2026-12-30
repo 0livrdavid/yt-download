@@ -10,6 +10,29 @@ from .config import resolve_download_directory
 from .utils import SystemValidator, FileUtils, NetworkUtils
 from .logger import get_logger
 
+
+class _AudioOutput:
+    """Rastreia o arquivo final desta transferência, sem adivinhar o nome pelo título."""
+
+    def __init__(self, ydl):
+        self.reset()
+        ydl.add_progress_hook(self.progress)
+        ydl.add_post_hook(self.finished)
+
+    def reset(self):
+        self.transferred = False
+        self.path = None
+
+    def progress(self, event):
+        # O yt-dlp também emite "finished" para um arquivo que já existia.
+        if event.get('downloaded_bytes', 0):
+            self.transferred = True
+
+    def finished(self, filename):
+        if self.transferred:
+            self.path = Path(filename).absolute()
+
+
 class YTDownloader:
     def __init__(self, progress_callback: Optional[Callable] = None, config: Dict[str, Any] = None):
         self.progress_callback = progress_callback
@@ -192,7 +215,7 @@ class YTDownloader:
         
         return ydl_opts
     
-    def _download_with_retry(self, ydl, url: str, max_retries: int = None) -> bool:
+    def _download_with_retry(self, ydl, url: str, max_retries: int = None, output=None) -> bool:
         """Download com retry automático."""
         if max_retries is None:
             max_retries = self.max_retries
@@ -205,7 +228,10 @@ class YTDownloader:
                     if self.progress_callback:
                         self.progress_callback(f"Retry {attempt + 1}/{max_retries + 1}...")
                 
-                ydl.download([url])
+                if output is not None:
+                    output.reset()
+                if ydl.download([url]):
+                    raise RuntimeError("O yt-dlp não concluiu o download.")
                 return True
                 
             except Exception as e:
@@ -249,10 +275,11 @@ class YTDownloader:
                 
                 # Criar um downloader separado para thread
                 with yt_dlp.YoutubeDL(self._get_ydl_opts(format_type, quality, True, playlist_title)) as thread_ydl:
-                    success = self._download_with_retry(thread_ydl, entry['webpage_url'])
+                    output = _AudioOutput(thread_ydl)
+                    success = self._download_with_retry(thread_ydl, entry['webpage_url'], output=output)
                     
                     if success:
-                        file_path = self._find_output_file(entry.get('title', 'Unknown'), format_type, playlist_title)
+                        file_path = output.path or self._find_output_file(entry.get('title', 'Unknown'), format_type, playlist_title)
                         file_size = FileUtils.get_file_size(file_path) if file_path else 0
                         
                         self.history.add_download(
@@ -270,7 +297,7 @@ class YTDownloader:
                             entry.get('duration', 0) / 60 if entry.get('duration') else 0
                         )
                         
-                        return {'title': entry.get('title', 'Unknown'), 'status': 'success'}
+                        return {'title': entry.get('title', 'Unknown'), 'status': 'success', 'file_path': output.path}
                 
             except Exception as e:
                 self.logger.log_download_error(entry['webpage_url'], str(e))
@@ -355,7 +382,7 @@ class YTDownloader:
                 playlist_folder.mkdir(exist_ok=True)
             
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                
+                output = _AudioOutput(ydl)
                 if 'entries' in info:  # Playlist
                     results = []
                     
@@ -370,11 +397,11 @@ class YTDownloader:
                                     self.logger.log_download_start(entry['webpage_url'], format_type, quality)
                                     
                                     # Download com retry
-                                    success = self._download_with_retry(ydl, entry['webpage_url'])
+                                    success = self._download_with_retry(ydl, entry['webpage_url'], output=output)
                                     
                                     if success:
                                         # Calcular tamanho do arquivo
-                                        file_path = self._find_output_file(entry.get('title', 'Unknown'), format_type, playlist_title)
+                                        file_path = output.path or self._find_output_file(entry.get('title', 'Unknown'), format_type, playlist_title)
                                         file_size = FileUtils.get_file_size(file_path) if file_path else 0
                                         
                                         # Adicionar ao histórico
@@ -395,6 +422,7 @@ class YTDownloader:
                                         
                                         results.append({
                                             'title': entry.get('title', 'Unknown'),
+                                            'file_path': output.path,
                                             'status': 'success'
                                         })
                                     
@@ -418,11 +446,11 @@ class YTDownloader:
                     self.logger.log_download_start(url, format_type, quality)
                     
                     # Download com retry
-                    success = self._download_with_retry(ydl, url)
+                    success = self._download_with_retry(ydl, url, output=output)
                     
                     if success:
                         # Calcular tamanho do arquivo
-                        file_path = self._find_output_file(info.get('title', 'Unknown'), format_type)
+                        file_path = output.path or self._find_output_file(info.get('title', 'Unknown'), format_type)
                         file_size = FileUtils.get_file_size(file_path) if file_path else 0
                         
                         # Adicionar ao histórico
@@ -444,7 +472,8 @@ class YTDownloader:
                         return {
                             'type': 'video',
                             'title': info.get('title', 'Unknown'),
-                            'filename': f"{info.get('title', 'Unknown')}.{format_type}",
+                            'filename': file_path.name if file_path else f"{info.get('title', 'Unknown')}.{format_type}",
+                            'file_path': output.path,
                             'status': 'success',
                             'file_size': file_size
                         }

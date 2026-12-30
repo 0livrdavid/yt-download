@@ -11,6 +11,7 @@ from .url_validator import URLValidator
 from .downloader import YTDownloader
 from .updater import GitHubUpdater
 from .engine import EngineManager, compatibility_hint
+from .moises import offer_import
 
 INTERACTIVE_COMMANDS = [
     "/ ou /help  Mostrar comandos",
@@ -135,7 +136,8 @@ def handle_download(cli, config, url, format_type=None, quality=None, auto_mode=
                         rprint(f"  • {fail['title']}")
         else:
             cli.show_success(result['title'], result['filename'], result.get('file_size'))
-        
+
+        offer_import(cli, config, result)
         return True
         
     except KeyboardInterrupt:

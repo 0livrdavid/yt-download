@@ -306,6 +306,16 @@ class CLI:
         if file_size is not None:
             rprint(f"[bold]Tamanho:[/bold] {file_size:.2f} MB")
 
+    def get_moises_choice(self, count: int) -> str:
+        target = "esta música" if count == 1 else f"as {count} músicas"
+        rprint(f"\n[bold]🎧 Importar {target} para o Moises Play?[/bold]")
+        rprint("[cyan]1.[/cyan] Importar")
+        rprint("[cyan]2.[/cyan] Importar sempre [dim](músicas e playlists)[/dim]")
+        rprint("[cyan]3.[/cyan] Agora não")
+        rprint("[cyan]4.[/cyan] Não perguntar mais")
+        choice = Prompt.ask("Escolha", choices=["1", "2", "3", "4"], default="3")
+        return {"1": "once", "2": "always", "3": "skip", "4": "off"}[choice]
+
     def show_error(self, error: str):
         self.status_message = ""
         self.notice_message = ""

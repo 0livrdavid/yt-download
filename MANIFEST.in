@@ -1,0 +1,1 @@
+include release.md requirements.txt test_*.py
