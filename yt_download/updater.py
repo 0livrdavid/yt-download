@@ -8,6 +8,7 @@ from rich import print as rprint
 from rich.prompt import Confirm
 
 from . import __version__
+from .versions import cached_version
 
 
 class GitHubUpdater:
@@ -19,8 +20,9 @@ class GitHubUpdater:
         self.api_url = f"https://api.github.com/repos/{repo_path}"
         self.raw_base_url = f"https://raw.githubusercontent.com/{repo_path}/main"
         self.current_version = __version__
+        self.installed = False
 
-    def get_latest_release(self) -> Optional[Dict[str, Any]]:
+    def get_latest_release(self, quiet=False) -> Optional[Dict[str, Any]]:
         """Obtém informações da última release do GitHub."""
         try:
             response = requests.get(f"{self.api_url}/releases/latest", timeout=10)
@@ -28,7 +30,8 @@ class GitHubUpdater:
                 return response.json()
             return None
         except Exception as e:
-            rprint(f"[red]Erro ao verificar releases: {e}[/red]")
+            if not quiet:
+                rprint(f"[red]Erro ao verificar releases: {e}[/red]")
             return None
 
     def get_latest_commit(self) -> Optional[Dict[str, Any]]:
@@ -42,7 +45,7 @@ class GitHubUpdater:
             rprint(f"[red]Erro ao verificar commits: {e}[/red]")
             return None
 
-    def get_latest_version_from_main(self) -> Optional[str]:
+    def get_latest_version_from_main(self, quiet=False) -> Optional[str]:
         """Lê a versão publicada no arquivo __init__.py da branch main."""
         try:
             response = requests.get(f"{self.raw_base_url}/yt_download/__init__.py", timeout=10)
@@ -52,8 +55,19 @@ class GitHubUpdater:
                     return match.group(1)
             return None
         except Exception as e:
-            rprint(f"[red]Erro ao verificar versão da main: {e}[/red]")
+            if not quiet:
+                rprint(f"[red]Erro ao verificar versão da main: {e}[/red]")
             return None
+
+    def check_latest(self, force=False):
+        def fetch():
+            latest = self.get_latest_version_from_main(quiet=True)
+            if latest:
+                return latest
+            release = self.get_latest_release(quiet=True) or {}
+            return str(release.get("tag_name", "")).lstrip("v")
+
+        return cached_version("app", fetch, force=force)
 
     def compare_versions(self, latest_version: str) -> str:
         """Compara versões e retorna status."""
@@ -112,7 +126,10 @@ class GitHubUpdater:
     def install_latest_from_git(self) -> bool:
         """Atualiza o pacote instalado usando pip + GitHub."""
         install_target = f"git+{self.repo_url}"
-        install_cmd = [sys.executable, "-m", "pip", "install", "--user", "--upgrade", install_target]
+        install_cmd = [sys.executable, "-m", "pip", "install"]
+        if sys.prefix == sys.base_prefix:
+            install_cmd.append("--user")
+        install_cmd.extend(["--upgrade", install_target])
 
         try:
             rprint("[blue]📦 Instalando versão mais recente a partir do GitHub...[/blue]")
@@ -122,6 +139,7 @@ class GitHubUpdater:
                 rprint(f"[red]Erro na atualização: {error_output}[/red]")
                 return False
 
+            self.installed = True
             rprint("[green]✅ Atualização instalada com sucesso![/green]")
             return True
         except Exception as e:

@@ -1,10 +1,8 @@
 """Compatibilidade e atualização assistida do motor de download."""
-import json
 import re
 import shutil
 import subprocess
 import sys
-import time
 from importlib.metadata import PackageNotFoundError, requires, version
 
 import requests
@@ -12,13 +10,14 @@ from rich import print as rprint
 from rich.prompt import Confirm
 
 from .config import get_config_dir
+from .versions import cached_version
 
 
 def version_tuple(value):
     return tuple(int(part) for part in value.split('.'))
 
 
-def runtime_options():
+def _runtime():
     """Usa apenas runtimes com a versão mínima suportada pelo EJS."""
     for name, minimum in [('deno', (2, 3, 0)), ('node', (22, 0, 0))]:
         executable = shutil.which(name)
@@ -29,10 +28,15 @@ def runtime_options():
                                     text=True, timeout=3, check=True)
             match = re.search(r'\b(v?\d+\.\d+\.\d+)\b', result.stdout)
             if match and version_tuple(match[1].lstrip('v')) >= minimum:
-                return {'js_runtimes': {name: {'path': executable}}}
+                return name, executable, match[1].lstrip('v')
         except (OSError, subprocess.SubprocessError):
             continue
-    return {}
+    return None, None, None
+
+
+def runtime_options():
+    name, executable, _ = _runtime()
+    return {'js_runtimes': {name: {'path': executable}}} if name else {}
 
 
 class EngineManager:
@@ -40,37 +44,21 @@ class EngineManager:
         self.cache_path = get_config_dir() / 'engine_update.json'
 
     def check_latest(self, force=False):
-        """Consulta no máximo diariamente; falhas de rede têm cache de uma hora."""
-        now = time.time()
-        if not force:
+        def fetch():
             try:
-                cache = json.loads(self.cache_path.read_text(encoding='utf-8'))
-                age = now - cache['checked_at']
-                if 0 <= age < (86400 if cache.get('latest') else 3600):
-                    return cache.get('latest')
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
-        latest = None
-        try:
-            response = requests.get('https://pypi.org/pypi/yt-dlp/json', timeout=3)
-            response.raise_for_status()
-            candidate = response.json()['info']['version']
-            if re.fullmatch(r'\d+\.\d+\.\d+', candidate):
-                latest = candidate
-        except (requests.RequestException, ValueError, KeyError, TypeError):
-            pass
-        try:
-            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            self.cache_path.write_text(json.dumps({'checked_at': now, 'latest': latest}), encoding='utf-8')
-        except OSError:
-            pass
-        return latest
+                response = requests.get('https://pypi.org/pypi/yt-dlp/json', timeout=3)
+                response.raise_for_status()
+                return response.json()['info']['version']
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                return None
+
+        return cached_version("engine", fetch, force=force, path=self.cache_path)
 
     def diagnostics(self, check_updates=True):
         from yt_dlp.version import __version__
         warnings = []
-        options = runtime_options()
-        if not options:
+        runtime, _, runtime_version = _runtime()
+        if not runtime:
             warnings.append('Instale Node.js 22+ ou Deno 2.3+ e deixe-o disponível no PATH.')
         try:
             ejs_version = version('yt-dlp-ejs')
@@ -87,16 +75,12 @@ class EngineManager:
         if latest and version_tuple(latest) > version_tuple(__version__):
             warnings.append(f'yt-dlp desatualizado ({__version__} → {latest}). Use /update-engine ou --update-engine.')
         return {'version': __version__, 'ejs_version': ejs_version,
-                'runtime': next(iter(options.get('js_runtimes', {})), None),
-                'warnings': warnings, 'ready': bool(options) and bool(ejs_version)}
+                'runtime': runtime, 'runtime_version': runtime_version,
+                'warnings': warnings, 'ready': bool(runtime) and bool(ejs_version)}
 
     def interactive_update(self):
         latest = self.check_latest(force=True)
         rprint(f'Motor yt-dlp: última versão consultada: {latest or "consulta indisponível"}')
-        command = [sys.executable, '-m', 'pip', 'install', '--upgrade']
-        if sys.prefix == sys.base_prefix:
-            command.append('--user')
-        command.append('yt-dlp[default]>=2026.3.17')
         rprint('Será atualizado o yt-dlp e suas dependências, incluindo yt-dlp-ejs, neste Python:')
         rprint(sys.executable)
         if not sys.stdin.isatty():
@@ -104,6 +88,13 @@ class EngineManager:
             return False
         if not Confirm.ask('Deseja instalar/atualizar essas dependências?', default=False):
             return False
+        return self.install()
+
+    def install(self):
+        command = [sys.executable, '-m', 'pip', 'install', '--upgrade']
+        if sys.prefix == sys.base_prefix:
+            command.append('--user')
+        command.append('yt-dlp[default]>=2026.3.17')
         try:
             result = subprocess.run(command, check=False)
         except OSError as error:

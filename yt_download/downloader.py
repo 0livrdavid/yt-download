@@ -100,7 +100,7 @@ class YTDownloader:
             self.download_stats = {'total_bytes': 0, 'downloaded_bytes': 0, 'start_time': 0, 'speed': 0}
             self.progress_callback("Download concluído, processando áudio...")
     
-    def check_system_requirements(self, check_network: bool = True) -> Dict[str, Any]:
+    def check_system_requirements(self, check_network: bool = True, check_updates: bool = True) -> Dict[str, Any]:
         """Verifica se todos os requisitos do sistema estão atendidos."""
         self.logger.info("Verificando requisitos do sistema...")
         
@@ -109,7 +109,7 @@ class YTDownloader:
         self.logger.log_system_check("FFmpeg", ffmpeg_check['installed'], 
                                     f"- {ffmpeg_check.get('version', 'N/A')}" if ffmpeg_check['installed'] else f"- {ffmpeg_check['error']}")
         
-        engine_check = EngineManager().diagnostics()
+        engine_check = EngineManager().diagnostics(check_updates=check_updates)
         for warning in engine_check['warnings']:
             self.logger.warning(warning)
 

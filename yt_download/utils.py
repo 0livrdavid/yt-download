@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import logging
+import requests
 from pathlib import Path
 from typing import Optional, Dict, Any
 
@@ -132,10 +133,9 @@ class NetworkUtils:
     def test_connection(url: str = "https://www.youtube.com") -> bool:
         """Testa conectividade básica."""
         try:
-            import urllib.request
-            urllib.request.urlopen(url, timeout=10)
-            return True
-        except Exception:
+            with requests.get(url, timeout=5, stream=True) as response:
+                return response.status_code == 200
+        except requests.RequestException:
             return False
     
     @staticmethod
@@ -153,14 +153,15 @@ class NetworkUtils:
         
         try:
             start_time = time.time()
-            response = urllib.request.urlopen("https://www.youtube.com", timeout=15)
+            with requests.get("https://www.youtube.com", timeout=15, stream=True) as response:
+                response.raise_for_status()
             end_time = time.time()
-            
-            if response.getcode() == 200:
+
+            if response.status_code == 200:
                 main_test = {
                     'status': 'online',
                     'response_time': round((end_time - start_time) * 1000, 2),
-                    'status_code': response.getcode()
+                    'status_code': response.status_code
                 }
         except Exception as e:
             main_test['error'] = str(e)

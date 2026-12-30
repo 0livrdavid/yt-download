@@ -27,13 +27,13 @@ class EngineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             manager = EngineManager()
             manager.cache_path = Path(directory) / 'cache.json'
-            with patch('yt_download.engine.time.time', return_value=100), \
+            with patch('yt_download.versions.time.time', return_value=100), \
                  patch('yt_download.engine.requests.get') as get:
                 get.return_value.json.return_value = {'info': {'version': '2026.9.1'}}
                 self.assertEqual(manager.check_latest(), '2026.9.1')
                 self.assertEqual(manager.check_latest(), '2026.9.1')
                 self.assertEqual(get.call_count, 1)
-            with patch('yt_download.engine.time.time', return_value=90000), \
+            with patch('yt_download.versions.time.time', return_value=90000), \
                  patch('yt_download.engine.requests.get', side_effect=__import__('requests').Timeout) as get:
                 self.assertIsNone(manager.check_latest())
                 self.assertIsNone(manager.check_latest())
@@ -41,7 +41,7 @@ class EngineTests(unittest.TestCase):
 
     def test_ejs_mismatch_and_update_warning(self):
         manager = EngineManager()
-        with patch('yt_download.engine.runtime_options', return_value={'js_runtimes': {'node': {}}}), \
+        with patch('yt_download.engine._runtime', return_value=('node', '/node', '22.0.0')), \
              patch('yt_download.engine.version', return_value='0.1.0'), \
              patch('yt_download.engine.requires', return_value=['yt-dlp-ejs==0.8.0']), \
              patch.object(manager, 'check_latest', return_value='2099.1.1'):

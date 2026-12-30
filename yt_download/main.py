@@ -4,7 +4,7 @@ import sys
 import argparse
 from rich import print as rprint
 from . import __version__
-from .cli import CLI
+from .cli import CLI, LEGACY_COMMANDS
 from .config import Config
 from .config_manager import ConfigManager
 from .url_validator import URLValidator
@@ -12,17 +12,16 @@ from .downloader import YTDownloader
 from .updater import GitHubUpdater
 from .engine import EngineManager, compatibility_hint
 from .moises import offer_import
+from .panels import UpdateMonitor, show_system, show_moises
 
 INTERACTIVE_COMMANDS = [
-    "/ ou /help  Mostrar comandos",
-    "/config     Abrir painel de configuração",
-    "/history    Mostrar histórico",
-    "/stats      Mostrar estatísticas",
-    "/check      Verificar sistema",
-    "/update     Buscar atualização do aplicativo",
-    "/update-engine Atualizar motor YouTube (yt-dlp/EJS)",
-    "/reset      Limpar histórico",
-    "/quit       Sair",
+    "/config         Configurações",
+    "/history        Histórico de downloads",
+    "/stats          Estatísticas",
+    "/moises         Gerenciar Moises Play",
+    "/system         Sistema e atualizações",
+    "/clear          Limpar histórico",
+    "/quit           Sair",
 ]
 
 def create_parser():
@@ -53,10 +52,12 @@ Examples:
                        help='Show download history')
     parser.add_argument('--stats', action='store_true',
                        help='Show download statistics')
-    parser.add_argument('--reset', action='store_true',
+    parser.add_argument('--reset', '--clear', action='store_true',
                        help='Reset (clear) download history')
     parser.add_argument('--config', action='store_true',
                        help='Configure application settings')
+    parser.add_argument('--system', action='store_true', help='System diagnostics and updates')
+    parser.add_argument('--moises', action='store_true', help='Manage Moises Play')
     parser.add_argument('--check', action='store_true',
                        help='Check system requirements')
     parser.add_argument('--update', action='store_true',
@@ -79,7 +80,8 @@ def handle_download(cli, config, url, format_type=None, quality=None, auto_mode=
         
         # Verificar requisitos do sistema
         cli.show_progress("Verificando sistema...")
-        system_check = downloader.check_system_requirements(check_network=False)
+        system_check = downloader.check_system_requirements(
+            check_network=False, check_updates=cli.updates is None)
         
         if not system_check['all_ok']:
             if not system_check['ffmpeg']['installed']:
@@ -154,36 +156,29 @@ def interactive_mode():
     cli = CLI()
     config = Config()
     
+    if sys.stdin.isatty():
+        cli.updates = UpdateMonitor()
+        cli.updates.start()
     cli.show_welcome(config.settings)
-    
+
     try:
         while True:
             try:
                 # Obter URL
                 user_input = cli.get_url_input(INTERACTIVE_COMMANDS)
 
-                if isinstance(user_input, dict) and user_input.get("type") == "command":
-                    should_exit = handle_interactive_command(cli, config, user_input["value"])
-                    config = Config()
-                    cli.show_welcome(config.settings)
-                    if should_exit:
-                        break
-                    continue
-
-                url = user_input
-
-                if not url.strip():
+                url = user_input["value"] if isinstance(user_input, dict) else user_input.strip()
+                if not url:
                     cli.show_error("URL não pode estar vazia")
                     continue
 
-                if url.strip().startswith("/"):
-                    should_exit = handle_interactive_command(cli, config, url.strip())
-                    config = Config()
-                    cli.show_welcome(config.settings)
-                    if should_exit:
+                if url.startswith("/"):
+                    if handle_interactive_command(cli, config, url):
                         break
+                    config = Config()
+                    cli.current_config = config.settings
                     continue
-                
+
                 # Processar download
                 success = handle_download(cli, config, url)
                 
@@ -210,9 +205,20 @@ def interactive_mode():
 def handle_interactive_command(cli, config, command: str) -> bool:
     normalized = command.lower()
 
+    if normalized in {"/quit", "/exit"}:
+        return True
+
+    if normalized == "/system":
+        show_system(cli)
+        return False
+
+    if normalized == "/moises":
+        show_moises(cli, config)
+        return False
+
     if normalized in {"/", "/help"}:
-        cli.show_command_help(INTERACTIVE_COMMANDS)
-        cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+        cli.show_command_help(INTERACTIVE_COMMANDS + LEGACY_COMMANDS)
+        cli.wait_for_return()
         return False
 
     if normalized == "/config":
@@ -223,12 +229,12 @@ def handle_interactive_command(cli, config, command: str) -> bool:
 
     if normalized == "/history":
         cli.show_history(downloader.get_history())
-        cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+        cli.wait_for_return()
         return False
 
     if normalized == "/stats":
         cli.show_stats(downloader.get_stats())
-        cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+        cli.wait_for_return()
         return False
 
     if normalized == "/check":
@@ -246,33 +252,34 @@ def handle_interactive_command(cli, config, command: str) -> bool:
             rprint(f"[green]✅ YouTube: {youtube_info['overall_status'].title()}[/green]")
         else:
             rprint(f"[red]❌ YouTube: {youtube_info['overall_status'].title()}[/red]")
-        cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+        cli.wait_for_return()
         return False
 
     if normalized == "/update-engine":
-        EngineManager().interactive_update()
-        cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+        if EngineManager().interactive_update() and cli.updates:
+            cli.updates.installed.add("engine")
+        cli.wait_for_return()
         return False
 
     if normalized == "/update":
-        GitHubUpdater().interactive_update()
-        cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+        updater = GitHubUpdater()
+        updater.interactive_update()
+        if updater.installed and cli.updates:
+            cli.updates.installed.add("app")
+        cli.wait_for_return()
         return False
 
-    if normalized == "/reset":
+    if normalized in {"/clear", "/reset"}:
         if cli.show_reset_confirmation():
             downloader.reset_history()
             cli.show_reset_success()
         else:
             rprint("\n[yellow]Operação cancelada[/yellow]")
-        cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+        cli.wait_for_return()
         return False
 
-    if normalized in {"/quit", "/exit"}:
-        return True
-
     cli.show_warning(f"Comando não reconhecido: {command}")
-    cli.console.input("\n[dim]Pressione Enter para voltar[/dim]")
+    cli.wait_for_return()
     return False
 
 def main():
@@ -282,6 +289,12 @@ def main():
         
         cli = CLI()
         config = Config()
+        if args.system:
+            show_system(cli)
+            return
+        if args.moises:
+            show_moises(cli, config)
+            return
         downloader = YTDownloader()
         
         # Mostrar histórico

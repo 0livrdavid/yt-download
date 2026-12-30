@@ -1,4 +1,3 @@
-import os
 import sys
 from pathlib import Path
 
@@ -7,6 +6,7 @@ from rich.panel import Panel
 from rich import print as rprint
 from rich.text import Text
 
+from .keyboard import KeyReader
 from .config import Config, DEFAULT_CONFIG, detect_system_downloads_path, resolve_download_directory
 
 console = Console()
@@ -15,75 +15,6 @@ console = Console()
 def _hard_clear():
     sys.stdout.write("\033[2J\033[H")
     sys.stdout.flush()
-
-
-class _KeyReader:
-    def __enter__(self):
-        self.active = False
-        if os.name != "nt":
-            import termios
-            import tty
-
-            self.termios = termios
-            self.fd = sys.stdin.fileno()
-            self.old_settings = termios.tcgetattr(self.fd)
-            self.tty = tty
-            self.resume()
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        if os.name != "nt":
-            self.suspend()
-
-    def suspend(self):
-        if os.name != "nt" and self.active:
-            self.termios.tcsetattr(self.fd, self.termios.TCSADRAIN, self.old_settings)
-            self.active = False
-
-    def resume(self):
-        if os.name != "nt" and not self.active:
-            self.tty.setraw(self.fd)
-            self.active = True
-
-    class _SuspendContext:
-        def __init__(self, reader):
-            self.reader = reader
-
-        def __enter__(self):
-            self.reader.suspend()
-
-        def __exit__(self, exc_type, exc, tb):
-            self.reader.resume()
-
-    def suspend_input(self):
-        return self._SuspendContext(self)
-
-    def read_key(self):
-        if os.name == "nt":
-            import msvcrt
-
-            key = msvcrt.getwch()
-            if key in ("\x00", "\xe0"):
-                special = msvcrt.getwch()
-                mapping = {"H": "up", "P": "down", "K": "left", "M": "right"}
-                return mapping.get(special, "")
-            if key == "\r":
-                return "enter"
-            if key == "\x1b":
-                return "esc"
-            return key
-
-        first = sys.stdin.read(1)
-        if first == "\x1b":
-            second = sys.stdin.read(1)
-            if second == "[":
-                third = sys.stdin.read(1)
-                mapping = {"A": "up", "B": "down", "C": "right", "D": "left"}
-                return mapping.get(third, "esc")
-            return "esc"
-        if first in ("\r", "\n"):
-            return "enter"
-        return first
 
 
 class ConfigManager:
@@ -306,7 +237,7 @@ class ConfigManager:
             rprint("[red]❌ O painel interativo precisa de um terminal TTY.[/red]")
             return
 
-        with _KeyReader() as reader:
+        with KeyReader() as reader:
             while True:
                 self._render(cli)
                 key = reader.read_key()

@@ -20,9 +20,13 @@ def _confirm(question):
     return sys.stdin.isatty() and Confirm.ask(question, default=False)
 
 
+def _python(root):
+    return root / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
 def _ensure_playwright(root):
     venv = root / "venv"
-    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    python = _python(root)
     check = [str(python), "-I", "-c", "from playwright.sync_api import sync_playwright"]
     if python.is_file() and (venv / "pyvenv.cfg").is_file():
         if subprocess.run(check, stderr=subprocess.DEVNULL).returncode == 0:
@@ -54,32 +58,79 @@ def _audio_files(result):
     return list(dict.fromkeys(files))
 
 
-def _attempt(python, files, env, confirmed):
-    """Uma sessão por lote. Preserve as confirmações mesmo se o navegador fechar."""
+def _events(python, env, request):
     command = [str(python), "-I", str(WORKER)]
-    request = {"paths": list(map(str, files)), "interactive": sys.stdin.isatty()}
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           encoding="utf-8", env=env) as process:
         process.stdin.write(json.dumps(request) + "\n")
         process.stdin.close()
         for line in process.stdout:
-            event = json.loads(line)
-            if event["type"] == "browser_missing":
-                return "browser_missing"
-            if event["type"] == "message":
-                console.print(event["text"], markup=False)
-                continue
-            i = event["index"]
-            path = files[i]
-            if event["type"] == "done":
-                confirmed[path] = event["url"]
-                console.print(f"✓ {path.name}", style="green", markup=False)
-            elif event["type"] == "start":
-                console.print(f"  {i + 1}/{len(files)} · {path.name}", markup=False)
-            else:
-                console.print(f"⚠ {path.name} — {event['text']}", style="yellow", markup=False)
+            yield json.loads(line)
         if process.wait():
-            console.print("[yellow]O navegador interrompeu a importação.[/yellow]")
+            raise OSError("O navegador interrompeu a operação.")
+
+
+def _install_chromium(python, env):
+    if not _confirm("Chrome indisponível. Instalar o Chromium exclusivo do yt-download?"):
+        return False
+    subprocess.run([str(python), "-I", "-m", "playwright", "install", "chromium"],
+                   env=env, check=True)
+    return True
+
+
+def account_info(action="status"):
+    """Consultar a conexão nunca instala o Playwright nem abre a janela de login."""
+    root = get_config_dir() / "moises"
+    info = {"version": None, "connected": None, "name": "", "detail": ""}
+    try:
+        python = _ensure_playwright(root) if action == "connect" else _python(root)
+        if not python or not python.is_file() or not (root / "venv/pyvenv.cfg").is_file():
+            return info
+        version = subprocess.run([str(python), "-I", "-c",
+                                  "from importlib.metadata import version; print(version('playwright'))"],
+                                 capture_output=True, text=True, timeout=5)
+        if version.returncode:
+            info["detail"] = "Playwright indisponível. Escolha Conectar para preparar o ambiente."
+            return info
+        info["version"] = version.stdout.strip()
+        env = dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=str(root / "browsers"))
+        for attempt in range(2):
+            missing = False
+            for event in _events(python, env, {"action": action}):
+                if event["type"] == "message":
+                    info["detail"] = event["text"]
+                    if action != "status":
+                        console.print(event["text"], markup=False)
+                elif event["type"] == "account":
+                    info.update(connected=event["connected"], name=event.get("name", ""), detail="")
+                elif event["type"] == "browser_missing":
+                    missing = True
+                    info["detail"] = "Navegador indisponível."
+            if not missing or attempt or action != "connect" or not _install_chromium(python, env):
+                break
+    except (OSError, subprocess.SubprocessError, ValueError):
+        info["detail"] = "Não foi possível acessar o ambiente do Moises Play."
+    return info
+
+
+def _attempt(python, files, env, confirmed):
+    """Uma sessão por lote. Preserve as confirmações mesmo se o navegador fechar."""
+    request = {"paths": list(map(str, files)), "interactive": sys.stdin.isatty()}
+    for event in _events(python, env, request):
+        if event["type"] == "browser_missing":
+            return "browser_missing"
+        if event["type"] == "message":
+            console.print(event["text"], markup=False)
+            continue
+        i = event["index"]
+        path = files[i]
+        if event["type"] == "done":
+            confirmed[path] = event["url"]
+            console.print(f"✓ {path.name}", style="green", markup=False)
+        elif event["type"] == "start":
+            console.print(f"  {i + 1}/{len(files)} · {path.name}", markup=False)
+        else:
+            console.print(f"⚠ {path.name} — {event['text']}", style="yellow", markup=False)
 
 
 def _import_files(files):
@@ -95,10 +146,8 @@ def _import_files(files):
         console.print("\n[cyan]🎧 Conectando ao Moises Play…[/cyan]")
         status = _attempt(python, pending, env, confirmed)
         if status == "browser_missing":
-            if installed or not _confirm("Chrome indisponível. Instalar o Chromium exclusivo do yt-download?"):
+            if installed or not _install_chromium(python, env):
                 break
-            subprocess.run([str(python), "-I", "-m", "playwright", "install", "chromium"],
-                           env=env, check=True)
             installed = True
             continue
         pending = [path for path in files if path not in confirmed]

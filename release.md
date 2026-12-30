@@ -1,6 +1,6 @@
 # Como publicar uma versão do yt-download
 
-O comando `yt-download --update` e o atalho `/update` executam o mesmo fluxo em `yt_download/updater.py`. A verificação ocorre quando o usuário solicita. O atualizador compara a versão instalada com `__version__` na `main` pública. Só consulta `releases/latest` se não conseguir ler essa versão. Após confirmação, executa o pip do próprio Python com `--user --upgrade git+https://github.com/0livrdavid/yt-download.git`.
+O comando `yt-download --update` e o atalho `/update` executam o mesmo fluxo em `yt_download/updater.py`. O modo interativo também consulta as versões do aplicativo e do motor em segundo plano, com cache de 24 horas. Para testar uma publicação sem aguardar o cache, use `/system` → **Verificar novamente**. O atualizador compara a versão instalada com `__version__` na `main` pública. Só consulta `releases/latest` se não conseguir ler essa versão. Após confirmação, executa o pip do próprio Python com `--upgrade git+https://github.com/0livrdavid/yt-download.git` e inclui `--user` fora de ambientes virtuais.
 
 **A atualização fica disponível quando a nova versão chega à branch principal.** A tag e a release registram a publicação e oferecem pacotes para instalação manual. Mantenha a branch padrão em `main`. O comando `/update-engine` atualiza o yt-dlp e o EJS separadamente.
 

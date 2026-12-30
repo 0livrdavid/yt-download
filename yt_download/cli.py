@@ -1,4 +1,3 @@
-import os
 import sys
 from rich.console import Console
 from rich.prompt import Prompt, Confirm
@@ -9,74 +8,37 @@ from rich.text import Text
 from pathlib import Path
 from typing import Dict, Any, List
 from . import __version__
+from .keyboard import KeyReader
 from .config import resolve_download_directory, get_download_mode_label
 
 console = Console()
 
 
-class _InputReader:
-    def __enter__(self):
-        self.active = False
-        if os.name != "nt":
-            import termios
-            import tty
+LEGACY_COMMANDS = [
+    "/help           Mostrar comandos",
+    "/check          Verificar sistema",
+    "/update         Atualizar aplicativo",
+    "/update-engine  Atualizar motor do YouTube",
+    "/reset          Limpar histórico",
+    "/exit           Sair",
+]
 
-            self.termios = termios
-            self.fd = sys.stdin.fileno()
-            self.old_settings = termios.tcgetattr(self.fd)
-            self.tty = tty
-            self.resume()
-        return self
 
-    def __exit__(self, exc_type, exc, tb):
-        if os.name != "nt":
-            self.suspend()
+def filter_commands(commands, query):
+    if not query:
+        return commands
+    prefix = "/" + query.casefold()
+    options = commands + LEGACY_COMMANDS
+    matches = [item for item in options if item.split()[0].startswith(prefix)]
+    return matches or [item for item in commands if query.casefold() in item.casefold()]
 
-    def suspend(self):
-        if os.name != "nt" and self.active:
-            self.termios.tcsetattr(self.fd, self.termios.TCSADRAIN, self.old_settings)
-            self.active = False
-
-    def resume(self):
-        if os.name != "nt" and not self.active:
-            self.tty.setraw(self.fd)
-            self.active = True
-
-    def read_key(self):
-        if os.name == "nt":
-            import msvcrt
-
-            key = msvcrt.getwch()
-            if key in ("\x00", "\xe0"):
-                special = msvcrt.getwch()
-                mapping = {"H": "up", "P": "down", "K": "left", "M": "right"}
-                return mapping.get(special, "")
-            if key == "\r":
-                return "enter"
-            if key == "\x1b":
-                return "esc"
-            if key == "\x08":
-                return "backspace"
-            return key
-
-        first = sys.stdin.read(1)
-        if first == "\x1b":
-            second = sys.stdin.read(1)
-            if second == "[":
-                third = sys.stdin.read(1)
-                mapping = {"A": "up", "B": "down", "C": "right", "D": "left"}
-                return mapping.get(third, "esc")
-            return "esc"
-        if first in ("\r", "\n"):
-            return "enter"
-        if first in ("\x7f", "\b"):
-            return "backspace"
-        return first
 
 class CLI:
     def __init__(self):
         self.console = console
         self.current_config = None
+        self.updates = None
+        self.account_check = None
         self.status_message = ""
         self.status_style = "blue"
         self.notice_message = ""
@@ -100,7 +62,9 @@ class CLI:
             welcome_text += f"\n• Download Paralelo: {parallel_status}"
             welcome_text += f"\n[dim]Digite / para ver comandos rápidos[/dim]"
 
-            if not config.get('parallel_downloads', False):
+            if self.updates and self.updates.notice:
+                welcome_text += f"\n[bold yellow]{self.updates.notice}[/bold yellow]"
+            elif not config.get('parallel_downloads', False):
                 welcome_text += f"\n[yellow]💡 Dica: Ative o download paralelo para playlists mais rápidas[/yellow]"
                 welcome_text += f"\n[dim]   Use: yt-download --config[/dim]"
 
@@ -142,10 +106,18 @@ class CLI:
         buffer = ""
         commands = commands or []
 
-        with _InputReader() as reader:
+        with KeyReader() as reader:
             while True:
+                notice = self.updates.notice if self.updates else ""
                 self._render_url_prompt(buffer)
-                key = reader.read_key()
+                key = reader.read_key(0.25)
+                while key is None:
+                    if self.updates:
+                        self.updates.start()
+                        if self.updates.notice != notice:
+                            notice = self.updates.notice
+                            self._render_url_prompt(buffer)
+                    key = reader.read_key(0.25)
 
                 if key == "enter":
                     sys.stdout.write("\n")
@@ -162,13 +134,12 @@ class CLI:
                     raise KeyboardInterrupt
 
                 if key == "/" and not buffer:
-                    selected_command = self.choose_command(commands)
+                    selected_command = self.choose_command(commands, reader)
                     if not selected_command:
                         continue
                     sys.stdout.write("\n")
                     sys.stdout.flush()
                     return {"type": "command", "value": selected_command}
-                    continue
 
                 if isinstance(key, str) and len(key) == 1 and key.isprintable():
                     buffer += key
@@ -254,6 +225,14 @@ class CLI:
         self.notice_style = "yellow"
         self.render_screen()
 
+    def wait_for_return(self):
+        if not sys.stdin.isatty():
+            return
+        self.console.print("\n[dim]Enter ou Esc para voltar[/dim]")
+        with KeyReader() as reader:
+            while reader.read_key() not in ("enter", "esc"):
+                pass
+
     def show_command_help(self, commands: List[str]):
         self.status_message = ""
         self.notice_message = ""
@@ -262,39 +241,31 @@ class CLI:
         self.console.print("")
         self.console.print(Panel(commands_text, border_style="cyan", title="Comandos rápidos"))
 
-    def choose_command(self, commands: List[str]):
-        if not sys.stdin.isatty():
-            self.show_command_help(commands)
-            return None
-
-        items = [command for command in commands if command.startswith("/")]
-        selected_index = 0
-
-        with _InputReader() as reader:
-            while True:
-                self.status_message = ""
-                self.notice_message = ""
-                self.render_screen()
-
-                lines = ["[dim]↑/↓ navega • Enter executa • Esc volta[/dim]", ""]
-                for index, item in enumerate(items):
-                    if index == selected_index:
-                        lines.append(f"[bold cyan]❯ {item}[/bold cyan]")
-                    else:
-                        lines.append(f"  {item}")
-
-                self.console.print("")
-                self.console.print(Panel("\n".join(lines), border_style="cyan", title="Comandos rápidos"))
-                key = reader.read_key()
-
-                if key == "up":
-                    selected_index = (selected_index - 1) % len(items)
-                elif key == "down":
-                    selected_index = (selected_index + 1) % len(items)
-                elif key == "enter":
-                    return items[selected_index].split()[0]
-                elif key == "esc":
-                    return None
+    def choose_command(self, commands, reader):
+        query = ""
+        selected = 0
+        while True:
+            items = filter_commands(commands, query)
+            lines = Text("/" + query + "▏\n\n", style="bold")
+            for i, item in enumerate(items):
+                lines.append(("❯ " if i == selected else "  ") + item + "\n",
+                             style="bold cyan" if i == selected else "white")
+            if not items:
+                lines.append("  Nenhum comando encontrado.\n", style="yellow")
+            lines.append("\nDigite para filtrar • ↑/↓ navega • Enter executa • Esc volta", style="dim")
+            self.console.clear()
+            self.console.print(Panel(lines, border_style="cyan", title="Comandos rápidos"))
+            key = reader.read_key()
+            if key == "esc" or (key == "backspace" and not query):
+                return None
+            if key in ("up", "down") and items:
+                selected = (selected + (1 if key == "down" else -1)) % len(items)
+            elif key == "enter" and items:
+                return items[selected].split()[0]
+            elif key == "backspace":
+                query, selected = query[:-1], 0
+            elif len(key) == 1 and key.isprintable():
+                query, selected = query + key, 0
 
     def show_success(self, title: str, filename: str, file_size: float = None):
         self.status_message = ""

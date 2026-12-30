@@ -191,6 +191,20 @@ O programa irá:
 5. No modo manual, permitir escolher formato e qualidade
 6. Realizar o download na pasta atual
 
+Na tela do link, digite `/` para abrir os comandos. Continue digitando para filtrar, use ↑/↓ para navegar, Enter para escolher e Esc para voltar. Por exemplo, `/sys` seguido de Enter abre o diagnóstico.
+
+| Comando | Ação |
+|---------|------|
+| `/config` | Editar configurações |
+| `/history` | Consultar downloads |
+| `/stats` | Ver estatísticas |
+| `/moises` | Gerenciar a conta e a importação para o Moises Play |
+| `/system` | Verificar o sistema e gerenciar atualizações |
+| `/clear` | Limpar o histórico após confirmação |
+| `/quit` | Sair |
+
+Os atalhos anteriores continuam disponíveis ao digitar `/help`, `/check`, `/update`, `/update-engine`, `/reset` e `/exit`. Também é possível abrir os novos painéis com `yt-download --system` e `yt-download --moises`. O argumento `--clear` equivale a `--reset`.
+
 ### Linha de Comando Direta
 
 ```bash
@@ -276,9 +290,11 @@ Use `yt-download --config` para configurar via interface gráfica interativa.
 
 Ao concluir um download, escolha **Importar**, **Importar sempre**, **Agora não** (Enter) ou **Não perguntar mais**. Uma playlist recebe uma só pergunta. O envio inclui os arquivos novos concluídos com sucesso, um por vez na mesma sessão. A opção **Importar sempre** vale para músicas e playlists e fica salva após a confirmação do lote inteiro.
 
-Para mudar a preferência, use `/config` ou `yt-download --config`, selecione **Moises Play** e use ←/→ para escolher **Perguntar**, **Importar sempre** ou **Desativado**. Desativar mantém o login salvo.
+Use `/moises` para verificar a conta, conectar, trocar de conta ou desconectar o perfil dedicado. O painel consulta a sessão em segundo plano quando o ambiente já existe. Trocar ou desconectar exige confirmação. A preferência de importação vale para músicas e playlists e é independente do login.
 
-Na primeira importação, o programa pede autorização para instalar o Playwright em `~/.yt-download/moises/venv`. Ele usa o Chrome instalado ou oferece instalar o Chromium em uma pasta exclusiva. Faça login no Moises quando a janela abrir. O navegador reutiliza o perfil dedicado em segundo plano enquanto a sessão for válida. Mantenha o perfil privado, pois ele contém dados de autenticação.
+Você também pode mudar a preferência em `/config` ou `yt-download --config`. Selecione **Moises Play** e use ←/→ para escolher **Perguntar**, **Importar sempre** ou **Desativado**. Desativar mantém o login salvo.
+
+Ao conectar ou importar pela primeira vez, o programa pede autorização para instalar o Playwright em `~/.yt-download/moises/venv`. Ele usa o Chrome instalado ou oferece instalar o Chromium em uma pasta exclusiva. Faça login no Moises quando a janela abrir. O navegador reutiliza o perfil dedicado em segundo plano enquanto a sessão for válida. Mantenha o perfil privado, pois ele contém dados de autenticação.
 
 O áudio é enviado à sua biblioteca do Moises Play. A escolha dos instrumentos fica para você. Se a confirmação falhar, confira a biblioteca antes de repetir o envio das faixas pendentes. O arquivo local continua disponível. Sem terminal interativo, o programa só tenta importar no modo automático com ambiente e login já preparados.
 
@@ -389,6 +405,12 @@ yt-download --reset
 | **WAV** | Best, Worst | Áudio sem perda, edição |
 
 ## 🔧 Recursos Avançados
+
+### Sistema e atualizações
+
+No modo interativo, a tela inicial avisa quando há uma nova versão do aplicativo ou do motor yt-dlp. As consultas ocorrem em segundo plano. O programa guarda os resultados por 24 horas e repete consultas que falharam após uma hora.
+
+Abra `/system` para verificar as versões, o EJS, o Node.js ou Deno, o FFmpeg, o acesso à página inicial do YouTube e a integração opcional com o Moises. **Verificar novamente** ignora o cache. O painel oferece apenas as atualizações aplicáveis e permite instalar ambas com **Atualizar tudo**. Confirme antes de instalar e reabra o programa após a atualização.
 
 ### Sistema de Verificação
 ```bash
@@ -538,8 +560,7 @@ Esta ferramenta é destinada apenas para uso pessoal e educacional. Respeite os 
 
 O motor requer Node.js 22+ ou Deno 2.3+ disponível no PATH e o pacote
 `yt-dlp-ejs`, incluído na dependência `yt-dlp[default]`. Antes de baixar,
-o aplicativo verifica esses componentes e consulta atualizações do motor
-no máximo uma vez por dia. Falhas nessa consulta não impedem downloads.
+o aplicativo verifica esses componentes. Falhas na consulta de versões não impedem downloads.
 
 Use `/update-engine` no modo interativo ou `yt-download --update-engine`
 para atualizar o motor e suas dependências pelo pip do mesmo Python.

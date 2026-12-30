@@ -24,12 +24,14 @@ def message(text):
     emit("message", text=text)
 
 
-def profile_dir():
+def profile_dir(create=True):
     profile = Path.home() / ".yt-download/moises/Chrome"
     if sys.platform == "darwin":
         legacy = Path.home() / "Library/Application Support/Moises Play POC/Chrome"
         if not profile.exists() and legacy.is_dir():
             profile = legacy
+    if not create and not profile.exists():
+        return None
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     if profile.is_symlink() or (os.name != "nt" and profile.stat().st_mode & 0o077):
         raise PermissionError("Perfil sem isolamento")
@@ -55,11 +57,11 @@ def on_library(page):
     return url.scheme == "https" and url.netloc == "studio.moises.ai" and url.path.rstrip("/") == "/play"
 
 
-def library(page):
-    page.goto(PLAY, wait_until="domcontentloaded", timeout=45000)
+def library(page, timeout=45000):
+    page.goto(PLAY, wait_until="domcontentloaded", timeout=timeout)
     add = page.get_by_role("button", name=ADD).first
     login = page.get_by_text(LOGIN).first
-    add.or_(login).first.wait_for(timeout=30000)
+    add.or_(login).first.wait_for(timeout=min(timeout, 30000))
     if not add.is_visible() and login.is_visible():
         return False
     if not on_library(page):
@@ -77,6 +79,58 @@ def login(browser, profile):
         page.get_by_role("button", name=ADD).or_(
             page.get_by_role("button", name=re.compile(r"^(Moises Play Icon )?Play$"))
         ).first.wait_for(timeout=300000)
+    finally:
+        context.close()
+
+
+def account_button(page):
+    return page.get_by_role("button", name=re.compile(r"(More options|Mais opções)$", re.I)).and_(
+        page.locator('[aria-haspopup="menu"]')
+    )
+
+
+def sign_out(page):
+    """Usa a ação do próprio Play somente depois da confirmação no terminal."""
+    account_button(page).click()
+    label = re.compile(r"^(Sair|Log out|Sign out|Logout)$", re.I)
+    page.get_by_role("menuitem", name=label).click()
+    confirm = page.get_by_role("dialog").get_by_role("button", name=label)
+    prompt = page.get_by_text(LOGIN).first
+    confirm.or_(prompt).first.wait_for()
+    if confirm.is_visible():
+        confirm.click()
+    prompt.wait_for()
+
+
+def account(browser, action):
+    profile = profile_dir(create=action == "connect")
+    if not profile:
+        emit("account", connected=False)
+        return
+    context = launch(browser, profile)
+    if not context:
+        return
+    try:
+        page = context.pages[0]
+        page.set_default_timeout(15000)
+        connected = library(page, timeout=8000 if action == "status" else 45000)
+        if connected and action in ("switch", "disconnect"):
+            sign_out(page)
+            connected = library(page)
+            if connected:
+                message("O Play ainda está conectado. Verifique a conta.")
+        if not connected and action in ("connect", "switch"):
+            context.close()
+            login(browser, profile)
+            context = launch(browser, profile)
+            page = context.pages[0]
+            connected = library(page)
+        name = ""
+        if connected:
+            button = account_button(page)
+            if button.count() == 1:
+                name = next(iter(button.inner_text().splitlines()), "").strip()
+        emit("account", connected=connected, name=name)
     finally:
         context.close()
 
@@ -157,7 +211,10 @@ if __name__ == "__main__":
     request = json.loads(sys.stdin.readline())
     try:
         with sync_playwright() as playwright:
-            run(playwright.chromium, request["paths"], request["interactive"])
+            if "action" in request:
+                account(playwright.chromium, request["action"])
+            else:
+                run(playwright.chromium, request["paths"], request["interactive"])
     except PermissionError:
         message("Verifique as permissões do perfil exclusivo do Moises.")
     except TimeoutError:
